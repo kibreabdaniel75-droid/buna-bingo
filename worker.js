@@ -1,4 +1,3 @@
-
 const GAME_URL = "https://buna-bingo-backend.kibreabdaniel75.workers.dev/";
 const CHANNEL = "@bunabingoo";
 const BOT_USERNAME = "BunaBingoGameBot";
@@ -384,7 +383,6 @@ async function handleWebhook(env, update) {
   const chatId = message.chat.id;
   const user = message.from;
 
-  // ADMIN PROMO CODE COMMAND
   if (
     typeof message.text === "string" &&
     message.text.trim().split(/\s+/)[0].split("@")[0] === "/createcode"
@@ -550,7 +548,7 @@ async function verifyTelegram(initData, botToken) {
     return null;
   }
 }
-// CREATE A PLAYER DEPOSIT REQUEST
+
 async function createDeposit(env, user, body) {
   const telegramId = String(user.id);
   const amount = Number(body.amount);
@@ -562,16 +560,10 @@ async function createDeposit(env, user, body) {
     amount > 100000 ||
     Math.round(amount * 100) !== amount * 100
   ) {
-    return json({
-      success: false,
-      error: "ዝቅተኛ መጠን: 100 ETB"
-    }, 400);
+    return json({ success: false, error: "ዝቅተኛ መጠን: 100 ETB" }, 400);
   }
 
-  if (
-    transactionId.length < 5 ||
-    transactionId.length > 100
-  ) {
+  if (transactionId.length < 5 || transactionId.length > 100) {
     return json({
       success: false,
       error: "Please enter a valid Telebirr transaction ID."
@@ -623,8 +615,8 @@ async function createDeposit(env, user, body) {
     status: "pending",
     amount
   });
-                             }
-// CREATE A PLAYER WITHDRAWAL REQUEST
+}
+
 async function createWithdrawal(env, user, body) {
   const telegramId = String(user.id);
   const provider = String(body.provider || "").toLowerCase();
@@ -659,7 +651,7 @@ async function createWithdrawal(env, user, body) {
   if (!player.has_deposited) {
     return json({
       success: false,
-      error: "ለማውጣት  ቢያንስ አንድ ጊዜ ዲፖዚት ማድረግ አለብዎት!"
+      error: "ለማውጣት ቢያንስ አንድ ጊዜ ዲፖዚት ማድረግ አለብዎት!"
     }, 403);
   }
 
@@ -721,7 +713,6 @@ async function createWithdrawal(env, user, body) {
   });
 }
 
-// ADMIN APPROVES OR REJECTS A WITHDRAWAL
 async function reviewWithdrawal(env, adminId, body) {
   const requestId = String(body.requestId || "").trim();
   const action = String(body.action || "").toLowerCase();
@@ -756,7 +747,7 @@ async function reviewWithdrawal(env, adminId, body) {
         AND type = 'withdrawal'
         AND status = 'pending'
     `).bind(
-      "ADMIN-" + String(requestId),
+      "ADMIN-" + String(adminId),
       now,
       requestId
     ).run();
@@ -802,7 +793,7 @@ async function reviewWithdrawal(env, adminId, body) {
     status: "failed"
   });
 }
-// ADMIN APPROVES OR REJECTS A DEPOSIT
+
 async function reviewDeposit(env, body) {
   const requestId = String(body.requestId || "").trim();
   const action = String(body.action || "").toLowerCase();
@@ -883,45 +874,6 @@ async function reviewDeposit(env, body) {
   });
 }
 
-// GET PLAYER'S RECENT WALLET TRANSACTIONS
-async function getRecentTransactions(env, user) {
-  const telegramId = String(user.id);
-
-  const result = await env.DB.prepare(`
-    SELECT
-      id,
-      type,
-      provider,
-      amount_cents,
-      status,
-      payment_reference,
-      created_at,
-      updated_at
-    FROM wallet_transactions
-    WHERE telegram_id = ?
-    ORDER BY created_at DESC
-    LIMIT 10
-  `).bind(telegramId).all();
-
-  return json({
-    success: true,
-    transactions: (result.results || []).map(item => ({
-      id: item.id,
-      type: item.type,
-      provider: item.provider,
-      amount: item.amount_cents / 100,
-      status: item.status,
-      reference: item.payment_reference,
-      createdAt: item.created_at,
-      updatedAt: item.updated_at
-    }))
-  });
-}
-
-// JSON RESPONSE
-function json(data, status = 200) {
-  return Response.json(data, { status });
-}
 async function getPendingWithdrawals(env) {
   const result = await env.DB.prepare(`
     SELECT
@@ -954,6 +906,7 @@ async function getPendingWithdrawals(env) {
     }))
   });
 }
+
 async function getPendingDeposits(env) {
   const result = await env.DB.prepare(`
     SELECT
@@ -984,20 +937,29 @@ async function getPendingDeposits(env) {
     }))
   });
 }
-// CLOUDFLARE WORKER
+
+function json(data, status = 200) {
+  return Response.json(data, { status });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    // WEBSOCKET REAL-TIME ROOM STREAM
+    if (url.pathname === "/api/room/ws") {
+      if (request.headers.get("Upgrade") !== "websocket") {
+        return json({ error: "Expected WebSocket upgrade" }, 426);
+      }
+      const id = env.BINGO_ROOM.idFromName("main");
+      return env.BINGO_ROOM.get(id).fetch(request);
+    }
+
     // TELEGRAM WEBHOOK
-    if (
-      url.pathname === "/api/telegram/webhook" &&
-      request.method === "POST"
-    ) {
+    if (url.pathname === "/api/telegram/webhook" && request.method === "POST") {
       if (
         !env.WEBHOOK_SECRET ||
-        request.headers.get("X-Telegram-Bot-Api-Secret-Token") !==
-          env.WEBHOOK_SECRET
+        request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET
       ) {
         return json({ ok: false, error: "Unauthorized" }, 401);
       }
@@ -1012,19 +974,13 @@ export default {
     }
 
     // MINI APP AUTH
-    if (
-      url.pathname === "/api/auth/telegram" &&
-      request.method === "POST"
-    ) {
+    if (url.pathname === "/api/auth/telegram" && request.method === "POST") {
       try {
         const body = await request.json();
         const user = await verifyTelegram(body.initData, env.BOT_TOKEN);
 
         if (!user || !user.id) {
-          return json({
-            success: false,
-            error: "Invalid Telegram authentication"
-          }, 401);
+          return json({ success: false, error: "Invalid Telegram authentication" }, 401);
         }
 
         const player = await getOrCreatePlayer(env, user);
@@ -1050,377 +1006,7 @@ export default {
     }
 
     // REDEEM PROMO CODE
-    if (
-      url.pathname === "/api/promo/redeem" &&
-      request.method === "POST"
-    ) {
-      try {
-        const body = await request.json();
-        const user = await verifyTelegram(body.initData, env.BOT_TOKEN);
-
-        if (!user || !user.id) {
-          return json({
-            success: false,
-            error: "Invalid authentication"
-          }, 401);
-        }
-
-        const code = String(body.code || "").trim().toUpperCase();
-
-        if (!/^[A-Z0-9_-]{3,30}$/.test(code)) {
-          return json({
-            success: false,
-            error: "Please enter a valid promo code."
-          }, 400);
-        }
-
-        const player = await getOrCreatePlayer(env, user);
-        const telegramId = String(user.id);
-        const redemptionId = crypto.randomUUID();
-        const now = Date.now();
-
-        // The three statements run as one atomic D1 batch.
-        // A redemption is inserted only if the code is active,
-        // has remaining uses, and this player has not used it.
-        const results = await env.DB.batch([
-          env.DB.prepare(`
-            INSERT INTO promo_redemptions (
-              id,
-              code,
-              telegram_id,
-              bonus_amount,
-              redeemed_at
-            )
-            SELECT
-              ?,
-              promo.code,
-              ?,
-              promo.bonus_amount,
-              ?
-            FROM promo_codes AS promo
-            WHERE promo.code = ?
-              AND promo.active = 1
-              AND promo.redeemed_count < promo.max_redemptions
-              AND NOT EXISTS (
-                SELECT 1
-                FROM promo_redemptions AS old
-                WHERE old.code = promo.code
-                  AND old.telegram_id = ?
-              )
-              AND EXISTS (
-                SELECT 1
-                FROM players
-                WHERE telegram_id = ?
-              )
-          `).bind(
-            redemptionId,
-            telegramId,
-            now,
-            code,
-            telegramId,
-            telegramId
-          ),
-
-          env.DB.prepare(`
-            UPDATE promo_codes
-            SET redeemed_count = redeemed_count + 1
-            WHERE code = ?
-              AND EXISTS (
-                SELECT 1
-                FROM promo_redemptions
-                WHERE id = ?
-              )
-          `).bind(code, redemptionId),
-
-          env.DB.prepare(`
-            UPDATE players
-            SET bonus_balance = COALESCE(bonus_balance, 0) + (
-              SELECT bonus_amount
-              FROM promo_redemptions
-              WHERE id = ?
-            )
-            WHERE telegram_id = ?
-              AND EXISTS (
-                SELECT 1
-                FROM promo_redemptions
-                WHERE id = ?
-              )
-          `).bind(redemptionId, telegramId, redemptionId)
-        ]);
-
-        const inserted = results[0]?.meta?.changes || 0;
-
-        if (inserted !== 1) {
-          const existing = await env.DB.prepare(`
-            SELECT 1
-            FROM promo_redemptions
-            WHERE code = ? AND telegram_id = ?
-          `).bind(code, telegramId).first();
-
-          if (existing) {
-            return json({
-              success: false,
-              error: "You have already used this promo code."
-            }, 409);
-          }
-
-          const promo = await env.DB.prepare(`
-            SELECT active, redeemed_count, max_redemptions
-            FROM promo_codes
-            WHERE code = ?
-          `).bind(code).first();
-
-          if (!promo) {
-            return json({
-              success: false,
-              error: "This promo code does not exist."
-            }, 404);
-          }
-
-          if (!promo.active) {
-            return json({
-              success: false,
-              error: "This promo code is no longer active."
-            }, 400);
-          }
-
-          if (promo.redeemed_count >= promo.max_redemptions) {
-            return json({
-              success: false,
-              error: "This promo code has reached its limit."
-            }, 400);
-          }
-
-          return json({
-            success: false,
-            error: "Could not redeem this promo code. Please try again."
-          }, 400);
-        }
-
-        const updatedPlayer = await env.DB.prepare(`
-          SELECT main_balance, bonus_balance
-          FROM players
-          WHERE telegram_id = ?
-        `).bind(telegramId).first();
-
-        return json({
-          success: true,
-          message: "Promo code redeemed successfully!",
-          bonusAdded: Number(results[0].meta.changes ? (
-            await env.DB.prepare(`
-              SELECT bonus_amount
-              FROM promo_redemptions
-              WHERE id = ?
-            `).bind(redemptionId).first()
-          ).bonus_amount : 0),
-          mainBalance: Number(updatedPlayer.main_balance || 0),
-          bonusBalance: Number(updatedPlayer.bonus_balance || 0)
-        });
-
-      } catch (error) {
-        console.error("PROMO REDEMPTION ERROR:", error);
-        return json({
-          success: false,
-          error: "Could not redeem promo code."
-        }, 500);
-      }
-    }
-// PLAYER: GET RECENT WALLET TRANSACTIONS
-if (
-  url.pathname === "/api/wallet/transactions" &&
-  request.method === "POST"
-) {
-  try {
-    const body = await request.json();
-    const user = await verifyTelegram(body.initData, env.BOT_TOKEN);
-
-    if (!user || !user.id) {
-      return json({
-        success: false,
-        error: "Invalid authentication."
-      }, 401);
-    }
-
-    return await getRecentTransactions(env, user);
-  } catch (error) {
-    console.error("RECENT TRANSACTIONS ERROR:", error);
-
-    return json({
-      success: false,
-      error: "Could not load recent transactions."
-    }, 500);
-  }
-}
-
-    // CREATE WITHDRAWAL REQUEST
-    if (
-      url.pathname === "/api/wallet/withdrawal/create" &&
-      request.method === "POST"
-    ) {
-      try {
-        const body = await request.json();
-        const user = await verifyTelegram(body.initData, env.BOT_TOKEN);
-
-        if (!user || !user.id) {
-          return json({ success: false, error: "Invalid authentication." }, 401);
-        }
-
-        return await createWithdrawal(env, user, body);
-      } catch (error) {
-        console.error("WITHDRAWAL ERROR:", error);
-        return json({
-          success: false,
-          error: "Could not create withdrawal request."
-        }, 500);
-      }
-    }
-// ADMIN: GET PENDING WITHDRAWALS
-if (
-  url.pathname === "/api/wallet/withdrawal/pending" &&
-  request.method === "GET"
-) {
-  try {
-    const initData = request.headers.get("X-Telegram-Init-Data");
-    const user = await verifyTelegram(initData, env.BOT_TOKEN);
-
-    if (
-      !user ||
-      !user.id ||
-      !env.ADMIN_TELEGRAM_ID ||
-      String(user.id) !== String(env.ADMIN_TELEGRAM_ID)
-    ) {
-      return json({ success: false, error: "Admin access only." }, 403);
-    }
-
-    return await getPendingWithdrawals(env);
-  } catch (error) {
-    console.error("PENDING WITHDRAWALS ERROR:", error);
-    return json({
-      success: false,
-      error: "Could not load pending withdrawals."
-    }, 500);
-  }
-}
-    // ADMIN: GET PENDING DEPOSITS
-if (
-  url.pathname === "/api/wallet/deposit/pending" &&
-  request.method === "GET"
-) {
-  try {
-    const initData = request.headers.get("X-Telegram-Init-Data");
-    const user = await verifyTelegram(initData, env.BOT_TOKEN);
-
-    if (
-      !user ||
-      !user.id ||
-      !env.ADMIN_TELEGRAM_ID ||
-      String(user.id) !== String(env.ADMIN_TELEGRAM_ID)
-    ) {
-      return json({ success: false, error: "Admin access only." }, 403);
-    }
-
-    return await getPendingDeposits(env);
-  } catch (error) {
-    console.error("PENDING DEPOSITS ERROR:", error);
-    return json({
-      success: false,
-      error: "Could not load pending deposits."
-    }, 500);
-  }
-}
-    // CREATE DEPOSIT REQUEST
-if (
-  url.pathname === "/api/wallet/deposit/create" &&
-  request.method === "POST"
-) {
-  try {
-    const body = await request.json();
-    const user = await verifyTelegram(body.initData, env.BOT_TOKEN);
-
-    if (!user || !user.id) {
-      return json({
-        success: false,
-        error: "Invalid authentication."
-      }, 401);
-    }
-
-    return await createDeposit(env, user, body);
-  } catch (error) {
-    console.error("DEPOSIT ERROR:", error);
-    return json({
-      success: false,
-      error: "Could not create deposit request."
-    }, 500);
-  }
-}
-    // ADMIN WITHDRAWAL REVIEW
-    if (
-      url.pathname === "/api/wallet/withdrawal/review" &&
-      request.method === "POST"
-    ) {
-      try {
-        const body = await request.json();
-        const user = await verifyTelegram(body.initData, env.BOT_TOKEN);
-
-        if (
-          !user ||
-          !user.id ||
-          !env.ADMIN_TELEGRAM_ID ||
-          String(user.id) !== String(env.ADMIN_TELEGRAM_ID)
-        ) {
-          return json({ success: false, error: "Admin access only." }, 403);
-        }
-
-        return await reviewWithdrawal(env, user.id, body);
-      } catch (error) {
-        console.error("WITHDRAWAL REVIEW ERROR:", error);
-        return json({
-          success: false,
-          error: "Could not review withdrawal."
-        }, 500);
-      }
-    }
-// ADMIN DEPOSIT REVIEW
-if (
-  url.pathname === "/api/wallet/deposit/review" &&
-  request.method === "POST"
-) {
-  try {
-    const body = await request.json();
-    const user = await verifyTelegram(body.initData, env.BOT_TOKEN);
-
-    if (
-      !user ||
-      !user.id ||
-      !env.ADMIN_TELEGRAM_ID ||
-      String(user.id) !== String(env.ADMIN_TELEGRAM_ID)
-    ) {
-      return json({ success: false, error: "Admin access only." }, 403);
-    }
-
-    return await reviewDeposit(env, body);
-  } catch (error) {
-    console.error("DEPOSIT REVIEW ERROR:", error);
-    return json({
-      success: false,
-      error: "Could not review deposit."
-    }, 500);
-  }
-}
-    // PUBLIC ROUND STATUS
-    if (url.pathname === "/api/room" && request.method === "GET") {
-      const id = env.BINGO_ROOM.idFromName("main");
-
-      return env.BINGO_ROOM.get(id).fetch(
-        new Request("https://buna-bingo.internal/status")
-      );
-    }
-
-    // PRIVATE PLAYER GAME STATE
-    if (
-      url.pathname === "/api/game/state" &&
-      request.method === "POST"
-    ) {
+    if (url.pathname === "/api/promo/redeem" && request.method === "POST") {
       try {
         const body = await request.json();
         const user = await verifyTelegram(body.initData, env.BOT_TOKEN);
@@ -1429,6 +1015,218 @@ if (
           return json({ success: false, error: "Invalid authentication" }, 401);
         }
 
+        const code = String(body.code || "").trim().toUpperCase();
+
+        if (!/^[A-Z0-9_-]{3,30}$/.test(code)) {
+          return json({ success: false, error: "Please enter a valid promo code." }, 400);
+        }
+
+        await getOrCreatePlayer(env, user);
+        const telegramId = String(user.id);
+        const redemptionId = crypto.randomUUID();
+        const now = Date.now();
+
+        const results = await env.DB.batch([
+          env.DB.prepare(`
+            INSERT INTO promo_redemptions (
+              id, code, telegram_id, bonus_amount, redeemed_at
+            )
+            SELECT ?, promo.code, ?, promo.bonus_amount, ?
+            FROM promo_codes AS promo
+            WHERE promo.code = ?
+              AND promo.active = 1
+              AND promo.redeemed_count < promo.max_redemptions
+              AND NOT EXISTS (
+                SELECT 1 FROM promo_redemptions AS old
+                WHERE old.code = promo.code AND old.telegram_id = ?
+              )
+              AND EXISTS (
+                SELECT 1 FROM players WHERE telegram_id = ?
+              )
+          `).bind(redemptionId, telegramId, now, code, telegramId, telegramId),
+
+          env.DB.prepare(`
+            UPDATE promo_codes
+            SET redeemed_count = redeemed_count + 1
+            WHERE code = ?
+              AND EXISTS (SELECT 1 FROM promo_redemptions WHERE id = ?)
+          `).bind(code, redemptionId),
+
+          env.DB.prepare(`
+            UPDATE players
+            SET bonus_balance = COALESCE(bonus_balance, 0) + (
+              SELECT bonus_amount FROM promo_redemptions WHERE id = ?
+            )
+            WHERE telegram_id = ?
+              AND EXISTS (SELECT 1 FROM promo_redemptions WHERE id = ?)
+          `).bind(redemptionId, telegramId, redemptionId)
+        ]);
+
+        const inserted = results[0]?.meta?.changes || 0;
+
+        if (inserted !== 1) {
+          const existing = await env.DB.prepare(`
+            SELECT 1 FROM promo_redemptions WHERE code = ? AND telegram_id = ?
+          `).bind(code, telegramId).first();
+          if (existing) return json({ success: false, error: "You have already used this promo code." }, 409);
+
+          const promo = await env.DB.prepare(`
+            SELECT active, redeemed_count, max_redemptions FROM promo_codes WHERE code = ?
+          `).bind(code).first();
+          if (!promo) return json({ success: false, error: "This promo code does not exist." }, 404);
+          if (!promo.active) return json({ success: false, error: "This promo code is no longer active." }, 400);
+          if (promo.redeemed_count >= promo.max_redemptions) return json({ success: false, error: "This promo code has reached its limit." }, 400);
+
+          return json({ success: false, error: "Could not redeem this promo code. Please try again." }, 400);
+        }
+
+        const redeemedRow = await env.DB.prepare(`
+          SELECT bonus_amount FROM promo_redemptions WHERE id = ?
+        `).bind(redemptionId).first();
+
+        const updatedPlayer = await env.DB.prepare(`
+          SELECT main_balance, bonus_balance FROM players WHERE telegram_id = ?
+        `).bind(telegramId).first();
+
+        return json({
+          success: true,
+          message: "Promo code redeemed successfully!",
+          bonusAdded: Number(redeemedRow?.bonus_amount || 0),
+          mainBalance: Number(updatedPlayer.main_balance || 0),
+          bonusBalance: Number(updatedPlayer.bonus_balance || 0)
+        });
+      } catch (error) {
+        console.error("PROMO REDEMPTION ERROR:", error);
+        return json({ success: false, error: "Could not redeem promo code." }, 500);
+      }
+    }
+
+    // PLAYER WALLET TRANSACTIONS
+    if (url.pathname === "/api/wallet/transactions" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const user = await verifyTelegram(body.initData, env.BOT_TOKEN);
+        if (!user || !user.id) return json({ success: false, error: "Invalid authentication." }, 401);
+
+        const rows = await env.DB.prepare(`
+          SELECT id, type, provider, amount_cents, status, payment_reference, created_at
+          FROM wallet_transactions
+          WHERE telegram_id = ?
+          ORDER BY created_at DESC
+          LIMIT 30
+        `).bind(String(user.id)).all();
+
+        return json({
+          success: true,
+          transactions: (rows.results || []).map(tx => ({
+            id: tx.id,
+            type: tx.type,
+            provider: tx.provider,
+            amount: Number(tx.amount_cents || 0) / 100,
+            status: tx.status,
+            reference: tx.payment_reference,
+            createdAt: tx.created_at
+          }))
+        });
+      } catch (error) {
+        console.error("TRANSACTIONS ERROR:", error);
+        return json({ success: false, error: "Could not load transactions." }, 500);
+      }
+    }
+
+    if (url.pathname === "/api/wallet/withdrawal/create" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const user = await verifyTelegram(body.initData, env.BOT_TOKEN);
+        if (!user || !user.id) return json({ success: false, error: "Invalid authentication." }, 401);
+        return await createWithdrawal(env, user, body);
+      } catch (error) {
+        console.error("WITHDRAWAL ERROR:", error);
+        return json({ success: false, error: "Could not create withdrawal request." }, 500);
+      }
+    }
+
+    if (url.pathname === "/api/wallet/withdrawal/pending" && request.method === "GET") {
+      try {
+        const initData = request.headers.get("X-Telegram-Init-Data");
+        const user = await verifyTelegram(initData, env.BOT_TOKEN);
+        if (!user || !user.id || !env.ADMIN_TELEGRAM_ID || String(user.id) !== String(env.ADMIN_TELEGRAM_ID)) {
+          return json({ success: false, error: "Admin access only." }, 403);
+        }
+        return await getPendingWithdrawals(env);
+      } catch (error) {
+        console.error("PENDING WITHDRAWALS ERROR:", error);
+        return json({ success: false, error: "Could not load pending withdrawals." }, 500);
+      }
+    }
+
+    if (url.pathname === "/api/wallet/deposit/pending" && request.method === "GET") {
+      try {
+        const initData = request.headers.get("X-Telegram-Init-Data");
+        const user = await verifyTelegram(initData, env.BOT_TOKEN);
+        if (!user || !user.id || !env.ADMIN_TELEGRAM_ID || String(user.id) !== String(env.ADMIN_TELEGRAM_ID)) {
+          return json({ success: false, error: "Admin access only." }, 403);
+        }
+        return await getPendingDeposits(env);
+      } catch (error) {
+        console.error("PENDING DEPOSITS ERROR:", error);
+        return json({ success: false, error: "Could not load pending deposits." }, 500);
+      }
+    }
+
+    if (url.pathname === "/api/wallet/deposit/create" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const user = await verifyTelegram(body.initData, env.BOT_TOKEN);
+        if (!user || !user.id) return json({ success: false, error: "Invalid authentication." }, 401);
+        return await createDeposit(env, user, body);
+      } catch (error) {
+        console.error("DEPOSIT ERROR:", error);
+        return json({ success: false, error: "Could not create deposit request." }, 500);
+      }
+    }
+
+    if (url.pathname === "/api/wallet/withdrawal/review" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const user = await verifyTelegram(body.initData, env.BOT_TOKEN);
+        if (!user || !user.id || !env.ADMIN_TELEGRAM_ID || String(user.id) !== String(env.ADMIN_TELEGRAM_ID)) {
+          return json({ success: false, error: "Admin access only." }, 403);
+        }
+        return await reviewWithdrawal(env, user.id, body);
+      } catch (error) {
+        console.error("WITHDRAWAL REVIEW ERROR:", error);
+        return json({ success: false, error: "Could not review withdrawal." }, 500);
+      }
+    }
+
+    if (url.pathname === "/api/wallet/deposit/review" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const user = await verifyTelegram(body.initData, env.BOT_TOKEN);
+        if (!user || !user.id || !env.ADMIN_TELEGRAM_ID || String(user.id) !== String(env.ADMIN_TELEGRAM_ID)) {
+          return json({ success: false, error: "Admin access only." }, 403);
+        }
+        return await reviewDeposit(env, body);
+      } catch (error) {
+        console.error("DEPOSIT REVIEW ERROR:", error);
+        return json({ success: false, error: "Could not review deposit." }, 500);
+      }
+    }
+
+    // PUBLIC ROUND STATUS
+    if (url.pathname === "/api/room" && request.method === "GET") {
+      const id = env.BINGO_ROOM.idFromName("main");
+      return env.BINGO_ROOM.get(id).fetch(new Request("https://buna-bingo.internal/status"));
+    }
+
+    // PRIVATE PLAYER GAME STATE
+    if (url.pathname === "/api/game/state" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const user = await verifyTelegram(body.initData, env.BOT_TOKEN);
+        if (!user || !user.id) return json({ success: false, error: "Invalid authentication" }, 401);
+
         const player = await getOrCreatePlayer(env, user);
         const id = env.BINGO_ROOM.idFromName("main");
 
@@ -1436,10 +1234,7 @@ if (
           new Request("https://buna-bingo.internal/player-state", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              playerId: player.id,
-              telegramId: player.telegram_id
-            })
+            body: JSON.stringify({ playerId: player.id, telegramId: player.telegram_id })
           })
         );
       } catch (error) {
@@ -1449,31 +1244,16 @@ if (
     }
 
     // PRIVATE PLAYING HISTORY
-    if (
-      url.pathname === "/api/game/history" &&
-      request.method === "POST"
-    ) {
+    if (url.pathname === "/api/game/history" && request.method === "POST") {
       try {
         const body = await request.json();
         const user = await verifyTelegram(body.initData, env.BOT_TOKEN);
-
-        if (!user || !user.id) {
-          return json({
-            success: false,
-            error: "Invalid authentication"
-          }, 401);
-        }
+        if (!user || !user.id) return json({ success: false, error: "Invalid authentication" }, 401);
 
         const player = await getOrCreatePlayer(env, user);
 
         const result = await env.DB.prepare(`
-          SELECT
-            id,
-            round_id,
-            card_slots,
-            cards_count,
-            amount_spent,
-            played_at
+          SELECT id, round_id, card_slots, cards_count, amount_spent, played_at
           FROM game_history
           WHERE telegram_id = ?
           ORDER BY played_at DESC
@@ -1482,13 +1262,7 @@ if (
 
         const history = (result.results || []).map(item => {
           let cardSlots = [];
-
-          try {
-            cardSlots = JSON.parse(item.card_slots);
-          } catch {
-            cardSlots = [];
-          }
-
+          try { cardSlots = JSON.parse(item.card_slots); } catch { cardSlots = []; }
           return {
             id: item.id,
             roundId: item.round_id,
@@ -1500,44 +1274,26 @@ if (
           };
         });
 
-        return json({
-          success: true,
-          history
-        });
-
+        return json({ success: true, history });
       } catch (error) {
         console.error("HISTORY ERROR:", error);
-        return json({
-          success: false,
-          error: "Could not load playing history."
-        }, 500);
+        return json({ success: false, error: "Could not load playing history." }, 500);
       }
     }
 
     // RESERVE CARDS
-    if (
-      url.pathname === "/api/room/reserve" &&
-      request.method === "POST"
-    ) {
+    if (url.pathname === "/api/room/reserve" && request.method === "POST") {
       try {
         const body = await request.json();
         const user = await verifyTelegram(body.initData, env.BOT_TOKEN);
-
-        if (!user || !user.id) {
-          return json({ success: false, error: "Invalid authentication" }, 401);
-        }
+        if (!user || !user.id) return json({ success: false, error: "Invalid authentication" }, 401);
 
         const player = await getOrCreatePlayer(env, user);
-
         if (!player.phone_number) {
-          return json({
-            success: false,
-            error: "Please share your contact first."
-          }, 403);
+          return json({ success: false, error: "Please share your contact first." }, 403);
         }
 
         const cards = body.cards;
-
         if (
           !Array.isArray(cards) ||
           cards.length < 1 ||
@@ -1549,7 +1305,6 @@ if (
         }
 
         const id = env.BINGO_ROOM.idFromName("main");
-
         return env.BINGO_ROOM.get(id).fetch(
           new Request("https://buna-bingo.internal/reserve", {
             method: "POST",
@@ -1568,17 +1323,11 @@ if (
     }
 
     // CLAIM BINGO
-    if (
-      url.pathname === "/api/game/claim" &&
-      request.method === "POST"
-    ) {
+    if (url.pathname === "/api/game/claim" && request.method === "POST") {
       try {
         const body = await request.json();
         const user = await verifyTelegram(body.initData, env.BOT_TOKEN);
-
-        if (!user || !user.id) {
-          return json({ success: false, error: "Invalid authentication" }, 401);
-        }
+        if (!user || !user.id) return json({ success: false, error: "Invalid authentication" }, 401);
 
         const player = await getOrCreatePlayer(env, user);
         const id = env.BINGO_ROOM.idFromName("main");
@@ -1587,10 +1336,7 @@ if (
           new Request("https://buna-bingo.internal/claim", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              playerId: player.id,
-              telegramId: player.telegram_id
-            })
+            body: JSON.stringify({ playerId: player.id, telegramId: player.telegram_id })
           })
         );
       } catch (error) {
@@ -1608,55 +1354,35 @@ if (
   }
 };
 
-// CREATE A RANDOM 75-BALL BINGO CARD
 function generateBingoCard() {
-  const columns = [
-    [1, 15],
-    [16, 30],
-    [31, 45],
-    [46, 60],
-    [61, 75]
-  ];
-
+  const columns = [[1, 15], [16, 30], [31, 45], [46, 60], [61, 75]];
   const selectedColumns = columns.map(([min, max]) => {
     const numbers = [];
-
     while (numbers.length < 5) {
       const number = Math.floor(Math.random() * (max - min + 1)) + min;
       if (!numbers.includes(number)) numbers.push(number);
     }
-
     return numbers.sort((a, b) => a - b);
   });
 
   const rows = [];
-
   for (let row = 0; row < 5; row++) {
-    rows.push(
-      selectedColumns.map((column, col) =>
-        row === 2 && col === 2 ? 0 : column[row]
-      )
-    );
+    rows.push(selectedColumns.map((column, col) => (row === 2 && col === 2 ? 0 : column[row])));
   }
-
   return rows;
 }
 
 function shuffledNumbers() {
   const numbers = Array.from({ length: 75 }, (_, i) => i + 1);
-
   for (let i = numbers.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [numbers[i], numbers[j]] = [numbers[j], numbers[i]];
   }
-
   return numbers;
 }
 
-// CHECK HORIZONTAL, VERTICAL AND DIAGONAL BINGO
 function hasBingo(card, calledNumbers) {
   const called = new Set(calledNumbers);
-
   const marked = (row, col) => {
     const value = card[row][col];
     return value === 0 || called.has(value);
@@ -1665,42 +1391,37 @@ function hasBingo(card, calledNumbers) {
   for (let row = 0; row < 5; row++) {
     if ([0, 1, 2, 3, 4].every(col => marked(row, col))) return true;
   }
-
   for (let col = 0; col < 5; col++) {
     if ([0, 1, 2, 3, 4].every(row => marked(row, col))) return true;
   }
-
   if ([0, 1, 2, 3, 4].every(i => marked(i, i))) return true;
   if ([0, 1, 2, 3, 4].every(i => marked(i, 4 - i))) return true;
 
   return false;
 }
 
-// DURABLE OBJECT: ONE SHARED ROUND, PRIVATE PLAYER CARDS
 export class BingoRoom {
   constructor(ctx, env) {
-  this.ctx = ctx;
-  this.env = env;
-  this.queue = Promise.resolve();
+    this.ctx = ctx;
+    this.env = env;
+    this.queue = Promise.resolve();
+    this.sockets = new Set();
 
-  this.ready = this.ctx.blockConcurrencyWhile(async () => {
-    let room = await this.ctx.storage.get("room");
-
-    if (!room) {
-      room = this.newRoom();
-
+    this.ready = this.ctx.blockConcurrencyWhile(async () => {
+      let room = await this.ctx.storage.get("room");
+      if (!room) {
+        room = this.newRoom();
+        await this.ctx.storage.put("room", room);
+        await this.ctx.storage.put("reservations", {});
+        await this.ctx.storage.put("numberSequence", []);
+      }
+      room.prizePercentage = 80;
+      room.platformPercentage = 20;
+      room.prizePool = Math.round((room.totalSales || 0) * 0.8 * 100) / 100;
       await this.ctx.storage.put("room", room);
-      await this.ctx.storage.put("reservations", {});
-      await this.ctx.storage.put("numberSequence", []);
-    }
-
-    room.prizePercentage = 80;
-    room.platformPercentage = 20;
-    room.prizePool = Math.round(room.totalSales * 0.8 * 100) / 100;
-    await this.ctx.storage.put("room", room);
-  });
+    });
   }
-    
+
   newRoom() {
     return {
       name: "BUNA BINGO",
@@ -1727,31 +1448,70 @@ export class BingoRoom {
     };
   }
 
+  async broadcastRoomState() {
+    const room = await this.ctx.storage.get("room");
+    const reservations = (await this.ctx.storage.get("reservations")) || {};
+    const payload = JSON.stringify({
+      type: "room_update",
+      room: {
+        ...room,
+        playersCount: new Set(Object.values(reservations).map(r => r.playerId)).size
+      },
+      reservedCards: Object.keys(reservations).map(Number)
+    });
+
+    for (const ws of [...this.sockets]) {
+      try {
+        ws.send(payload);
+      } catch {
+        this.sockets.delete(ws);
+      }
+    }
+  }
+
   async fetch(request) {
     await this.ready;
+    const url = new URL(request.url);
 
-    const path = new URL(request.url).pathname;
+    if (request.headers.get("Upgrade") === "websocket") {
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      server.accept();
+      this.sockets.add(server);
+      server.addEventListener("close", () => this.sockets.delete(server));
+      server.addEventListener("error", () => this.sockets.delete(server));
+
+      const room = await this.ctx.storage.get("room");
+      const reservations = (await this.ctx.storage.get("reservations")) || {};
+      server.send(JSON.stringify({
+        type: "room_update",
+        room: {
+          ...room,
+          playersCount: new Set(Object.values(reservations).map(r => r.playerId)).size
+        },
+        reservedCards: Object.keys(reservations).map(Number)
+      }));
+
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    const path = url.pathname;
 
     if (request.method === "GET" && path === "/status") {
       const room = await this.ctx.storage.get("room");
-      const reservations =
-        await this.ctx.storage.get("reservations") || {};
-
-return json({
-    success: true,
-    room: {
-        ...room,
-        playersCount: new Set(
-            Object.values(reservations).map(r => r.playerId)
-        ).size
-    },
-    reservedCards: Object.keys(reservations).map(Number)
-});
+      const reservations = (await this.ctx.storage.get("reservations")) || {};
+      return json({
+        success: true,
+        room: {
+          ...room,
+          playersCount: new Set(Object.values(reservations).map(r => r.playerId)).size
+        },
+        reservedCards: Object.keys(reservations).map(Number)
+      });
     }
 
     if (request.method === "POST" && path === "/player-state") {
-      const body = await request.json();
-      return this.playerState(body);
+      return this.playerState(await request.json());
     }
 
     if (request.method === "POST" && path === "/reserve") {
@@ -1773,24 +1533,16 @@ return json({
 
   async playerState(body) {
     const { playerId, telegramId } = body;
-
     if (!playerId || !telegramId) {
       return json({ success: false, error: "Invalid player." }, 400);
     }
 
     const room = await this.ctx.storage.get("room");
-    const reservations =
-      await this.ctx.storage.get("reservations") || {};
+    const reservations = (await this.ctx.storage.get("reservations")) || {};
 
     const myCards = Object.entries(reservations)
-      .filter(([, item]) =>
-        item.playerId === playerId &&
-        item.telegramId === String(telegramId)
-      )
-      .map(([slot, item]) => ({
-        slot: Number(slot),
-        card: item.card
-      }));
+      .filter(([, item]) => item.playerId === playerId && item.telegramId === String(telegramId))
+      .map(([slot, item]) => ({ slot: Number(slot), card: item.card }));
 
     return json({
       success: true,
@@ -1813,34 +1565,20 @@ return json({
     });
   }
 
-  // SAVE EVERY PLAYER'S PLAYING HISTORY
   async saveRoundHistory(room, reservations) {
     const players = {};
-
     for (const [slot, item] of Object.entries(reservations)) {
       if (!players[item.playerId]) {
-        players[item.playerId] = {
-          telegramId: String(item.telegramId),
-          slots: []
-        };
+        players[item.playerId] = { telegramId: String(item.telegramId), slots: [] };
       }
-
       players[item.playerId].slots.push(Number(slot));
     }
 
     for (const [playerId, data] of Object.entries(players)) {
       const count = data.slots.length;
-
       await this.env.DB.prepare(`
         INSERT OR IGNORE INTO game_history (
-          id,
-          player_id,
-          telegram_id,
-          round_id,
-          card_slots,
-          cards_count,
-          amount_spent,
-          played_at
+          id, player_id, telegram_id, round_id, card_slots, cards_count, amount_spent, played_at
         )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `).bind(
@@ -1857,98 +1595,53 @@ return json({
   }
 
   async reserve(request) {
-    const body = await request.json();
-    const { playerId, telegramId, cards } = body;
-
+    const { playerId, telegramId, cards } = await request.json();
     if (!playerId || !telegramId || !Array.isArray(cards)) {
-      return json({
-        success: false,
-        error: "Invalid reservation data."
-      }, 400);
+      return json({ success: false, error: "Invalid reservation data." }, 400);
     }
 
     const room = await this.ctx.storage.get("room");
-    const reservations =
-      await this.ctx.storage.get("reservations") || {};
+    const reservations = (await this.ctx.storage.get("reservations")) || {};
 
     if (room.status !== "waiting" && room.status !== "countdown") {
-      return json({
-        success: false,
-        error: "This round is closed."
-      }, 409);
+      return json({ success: false, error: "This round is closed." }, 409);
     }
 
     if (
       cards.length < 1 ||
       cards.length > MAX_CARDS ||
-      cards.some(n =>
-        !Number.isInteger(n) || n < 1 || n > MAX_CARD_SLOTS
-      ) ||
+      cards.some(n => !Number.isInteger(n) || n < 1 || n > MAX_CARD_SLOTS) ||
       new Set(cards).size !== cards.length
     ) {
-      return json({
-        success: false,
-        error: "Invalid card selection."
-      }, 400);
+      return json({ success: false, error: "Invalid card selection." }, 400);
     }
 
-    const myCards = Object.values(reservations)
-      .filter(r => r.playerId === playerId);
-
+    const myCards = Object.values(reservations).filter(r => r.playerId === playerId);
     if (myCards.length + cards.length > MAX_CARDS) {
-      return json({
-        success: false,
-        error: "Maximum 4 cards per player."
-      }, 400);
+      return json({ success: false, error: "Maximum 4 cards per player." }, 400);
     }
 
     for (const card of cards) {
       if (reservations[card]) {
-        return json({
-          success: false,
-          error: `Card ${card} is already reserved.`
-        }, 409);
+        return json({ success: false, error: `Card ${card} is already reserved.` }, 409);
       }
     }
 
-    const existingPlayers = new Set(
-      Object.values(reservations).map(r => r.playerId)
-    );
-
-    if (
-      !existingPlayers.has(playerId) &&
-      existingPlayers.size >= room.maxPlayers
-    ) {
-      return json({
-        success: false,
-        error: "Round is full."
-      }, 409);
+    const existingPlayers = new Set(Object.values(reservations).map(r => r.playerId));
+    if (!existingPlayers.has(playerId) && existingPlayers.size >= room.maxPlayers) {
+      return json({ success: false, error: "Round is full." }, 409);
     }
 
     const total = cards.length * room.cardPrice;
-
     const player = await this.env.DB.prepare(`
-      SELECT id, main_balance, bonus_balance
-      FROM players
-      WHERE id = ? AND telegram_id = ?
+      SELECT id, main_balance, bonus_balance FROM players WHERE id = ? AND telegram_id = ?
     `).bind(playerId, String(telegramId)).first();
 
-    if (!player) {
-      return json({
-        success: false,
-        error: "Player account not found."
-      }, 404);
-    }
+    if (!player) return json({ success: false, error: "Player account not found." }, 404);
 
     const bonus = Math.max(0, Number(player.bonus_balance || 0));
     const main = Math.max(0, Number(player.main_balance || 0));
-
-    if (bonus + main < total) {
-      return json({
-        success: false,
-        error: "Insufficient balance."
-      }, 400);
-    }
+    if (bonus + main < total) return json({ success: false, error: "Insufficient balance." }, 400);
 
     const bonusUsed = Math.min(bonus, total);
     const mainUsed = total - bonusUsed;
@@ -1959,28 +1652,15 @@ return json({
         bonus_balance = COALESCE(bonus_balance, 0) - ?,
         main_balance = COALESCE(main_balance, 0) - ?,
         cards_count = COALESCE(cards_count, 0) + ?
-      WHERE id = ?
-        AND telegram_id = ?
-        AND COALESCE(bonus_balance, 0) +
-            COALESCE(main_balance, 0) >= ?
-    `).bind(
-      bonusUsed,
-      mainUsed,
-      cards.length,
-      playerId,
-      String(telegramId),
-      total
-    ).run();
+      WHERE id = ? AND telegram_id = ?
+        AND COALESCE(bonus_balance, 0) + COALESCE(main_balance, 0) >= ?
+    `).bind(bonusUsed, mainUsed, cards.length, playerId, String(telegramId), total).run();
 
     if (!payment.meta || payment.meta.changes !== 1) {
-      return json({
-        success: false,
-        error: "Balance changed. Try again."
-      }, 409);
+      return json({ success: false, error: "Balance changed. Try again." }, 409);
     }
 
     const updatedReservations = { ...reservations };
-
     for (const cardSlot of cards) {
       updatedReservations[cardSlot] = {
         playerId,
@@ -1991,30 +1671,15 @@ return json({
     }
 
     const updatedRoom = { ...room };
-
     updatedRoom.cardsSold += cards.length;
     updatedRoom.totalSales += total;
-    updatedRoom.prizePool =
-      updatedRoom.totalSales *
-      updatedRoom.prizePercentage / 100;
+    updatedRoom.prizePool = Math.round(updatedRoom.totalSales * updatedRoom.prizePercentage) / 100;
+    updatedRoom.playersCount = new Set(Object.values(updatedReservations).map(r => r.playerId)).size;
 
-    const players = new Set(
-      Object.values(updatedReservations).map(r => r.playerId)
-    );
-
-    updatedRoom.playersCount = players.size;
-
-    if (
-      updatedRoom.playersCount >= updatedRoom.minPlayers &&
-      updatedRoom.status === "waiting"
-    ) {
+    if (updatedRoom.playersCount >= updatedRoom.minPlayers && updatedRoom.status === "waiting") {
       updatedRoom.status = "countdown";
-      updatedRoom.countdownEndsAt =
-        Date.now() + updatedRoom.countdownSeconds * 1000;
-
-      await this.ctx.storage.setAlarm(
-        updatedRoom.countdownEndsAt
-      );
+      updatedRoom.countdownEndsAt = Date.now() + updatedRoom.countdownSeconds * 1000;
+      await this.ctx.storage.setAlarm(updatedRoom.countdownEndsAt);
     }
 
     try {
@@ -2028,24 +1693,16 @@ return json({
         SET
           bonus_balance = COALESCE(bonus_balance, 0) + ?,
           main_balance = COALESCE(main_balance, 0) + ?,
-          cards_count = MAX(
-            0,
-            COALESCE(cards_count, 0) - ?
-          )
+          cards_count = MAX(0, COALESCE(cards_count, 0) - ?)
         WHERE id = ?
-      `).bind(
-        bonusUsed,
-        mainUsed,
-        cards.length,
-        playerId
-      ).run();
-
+      `).bind(bonusUsed, mainUsed, cards.length, playerId).run();
       throw error;
     }
 
+    await this.broadcastRoomState();
+
     const updatedPlayer = await this.env.DB.prepare(`
-      SELECT main_balance, bonus_balance
-      FROM players WHERE id = ?
+      SELECT main_balance, bonus_balance FROM players WHERE id = ?
     `).bind(playerId).first();
 
     return json({
@@ -2063,122 +1720,76 @@ return json({
 
   async claim(request) {
     const { playerId, telegramId } = await request.json();
-
-    if (!playerId || !telegramId) {
-      return json({
-        success: false,
-        error: "Invalid player."
-      }, 400);
-    }
+    if (!playerId || !telegramId) return json({ success: false, error: "Invalid player." }, 400);
 
     const room = await this.ctx.storage.get("room");
-    const reservations =
-      await this.ctx.storage.get("reservations") || {};
+    const reservations = (await this.ctx.storage.get("reservations")) || {};
 
     if (room.status !== "playing") {
       return json({
         success: false,
-        error: room.winner
-          ? "This round already has a winner."
-          : "The game is not running."
+        error: room.winner ? "This round already has a winner." : "The game is not running."
       }, 409);
     }
 
-    if (room.winner) {
-      return json({
-        success: false,
-        error: "Too late! A winner was already confirmed."
-      }, 409);
-    }
+    if (room.winner) return json({ success: false, error: "Too late! A winner was already confirmed." }, 409);
 
     const myCards = Object.entries(reservations)
-      .filter(([, item]) =>
-        item.playerId === playerId &&
-        item.telegramId === String(telegramId)
-      );
+      .filter(([, item]) => item.playerId === playerId && item.telegramId === String(telegramId));
 
-    if (!myCards.length) {
-      return json({
-        success: false,
-        error: "You have no cards in this round."
-      }, 403);
-    }
+    if (!myCards.length) return json({ success: false, error: "You have no cards in this round." }, 403);
 
-    const winningCard = myCards.find(([, item]) =>
-      hasBingo(item.card, room.calledNumbers)
-    );
-
-    if (!winningCard) {
-      return json({
-        success: false,
-        error: "No completed Bingo line found. Keep playing!"
-      }, 400);
-    }
+    const winningCard = myCards.find(([, item]) => hasBingo(item.card, room.calledNumbers));
+    if (!winningCard) return json({ success: false, error: "No completed Bingo line found. Keep playing!" }, 400);
 
     const player = await this.env.DB.prepare(`
-      SELECT first_name, username
-      FROM players WHERE id = ?
+      SELECT first_name, username FROM players WHERE id = ?
     `).bind(playerId).first();
+
+    const prizeAmount = Number(room.prizePool || 0);
+    if (!player || prizeAmount <= 0) {
+      return json({ success: false, error: "Winner payout could not be processed." }, 500);
+    }
 
     const winner = {
       playerId,
       telegramId: String(telegramId),
-      name: player?.first_name || player?.username || "Player",
+      name: player.first_name || player.username || "Player",
       card: Number(winningCard[0]),
       claimedAt: Date.now()
     };
-const prizeAmount = Number(room.prizePool || 0);
 
-if (!player || prizeAmount <= 0) {
-  return json({
-    success: false,
-    error: "Winner payout could not be processed."
-  }, 500);
-}
+    await this.env.DB.batch([
+      this.env.DB.prepare(`
+        INSERT OR IGNORE INTO game_payouts (round_id, player_id, telegram_id, amount, paid_at, credited)
+        VALUES (?, ?, ?, ?, ?, 0)
+      `).bind(room.roundId, playerId, String(telegramId), prizeAmount, Date.now()),
 
-await this.env.DB.batch([
-  this.env.DB.prepare(`
-    INSERT OR IGNORE INTO game_payouts
-    (round_id, player_id, telegram_id, amount, paid_at, credited)
-    VALUES (?, ?, ?, ?, ?, 0)
-  `).bind(
-    room.roundId,
-    playerId,
-    String(telegramId),
-    prizeAmount,
-    Date.now()
-  ),
+      this.env.DB.prepare(`
+        UPDATE players
+        SET main_balance = COALESCE(main_balance, 0) + (
+          SELECT amount FROM game_payouts WHERE round_id = ? AND player_id = ? AND credited = 0
+        )
+        WHERE id = ? AND EXISTS (
+          SELECT 1 FROM game_payouts WHERE round_id = ? AND player_id = ? AND credited = 0
+        )
+      `).bind(room.roundId, playerId, playerId, room.roundId, playerId),
 
-  this.env.DB.prepare(`
-    UPDATE players
-    SET main_balance = COALESCE(main_balance, 0) + (
-      SELECT amount FROM game_payouts
-      WHERE round_id = ? AND player_id = ? AND credited = 0
-    )
-    WHERE id = ? AND EXISTS (
-      SELECT 1 FROM game_payouts
-      WHERE round_id = ? AND player_id = ? AND credited = 0
-    )
-  `).bind(room.roundId, playerId, playerId, room.roundId, playerId),
+      this.env.DB.prepare(`
+        UPDATE game_payouts SET credited = 1 WHERE round_id = ? AND player_id = ? AND credited = 0
+      `).bind(room.roundId, playerId)
+    ]);
 
-  this.env.DB.prepare(`
-    UPDATE game_payouts
-    SET credited = 1
-    WHERE round_id = ? AND player_id = ? AND credited = 0
-  `).bind(room.roundId, playerId)
-]);
     room.status = "finished";
     room.winner = winner;
     room.finishedAt = Date.now();
     room.winnerRevealEndsAt = Date.now() + 10000;
 
-    // SAVE PLAYING HISTORY BEFORE ROUND RESET
     await this.saveRoundHistory(room, reservations);
-
     await this.ctx.storage.put("room", room);
-
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.setAlarm(room.winnerRevealEndsAt);
+    await this.broadcastRoomState();
 
     return json({
       success: true,
@@ -2189,14 +1800,7 @@ await this.env.DB.batch([
   }
 
   async announceNoWinner(reservations) {
-    const telegramIds = [
-      ...new Set(
-        Object.values(reservations).map(item =>
-          String(item.telegramId)
-        )
-      )
-    ];
-
+    const telegramIds = [...new Set(Object.values(reservations).map(item => String(item.telegramId)))];
     const message =
       "🎮 BUNA BINGO — ROUND ENDED\n\n" +
       "All 75 numbers have been called, but no valid BINGO claim was made.\n\n" +
@@ -2204,52 +1808,36 @@ await this.env.DB.batch([
 
     await Promise.allSettled(
       telegramIds.map(telegramId =>
-        tg(this.env, "sendMessage", {
-          chat_id: telegramId,
-          text: message
-        })
+        tg(this.env, "sendMessage", { chat_id: telegramId, text: message })
       )
     );
   }
 
   async resetRound() {
     const nextRoom = this.newRoom();
-
     await this.ctx.storage.transaction(async txn => {
       await txn.put("room", nextRoom);
       await txn.put("reservations", {});
       await txn.put("numberSequence", []);
     });
-
     await this.ctx.storage.deleteAlarm();
+    await this.broadcastRoomState();
   }
 
   async alarm() {
     await this.ready;
-
     const room = await this.ctx.storage.get("room");
-
     if (!room) return;
 
-    // WINNER REVEAL LASTS 10 SECONDS
     if (room.status === "finished") {
-      if (
-        room.winnerRevealEndsAt &&
-        Date.now() >= room.winnerRevealEndsAt
-      ) {
+      if (room.winnerRevealEndsAt && Date.now() >= room.winnerRevealEndsAt) {
         await this.resetRound();
       }
       return;
     }
 
-    // COUNTDOWN ENDS: START THE GAME
-    if (
-      room.status === "countdown" &&
-      room.countdownEndsAt &&
-      Date.now() >= room.countdownEndsAt
-    ) {
+    if (room.status === "countdown" && room.countdownEndsAt && Date.now() >= room.countdownEndsAt) {
       const sequence = shuffledNumbers();
-
       room.status = "playing";
       room.countdownEndsAt = null;
       room.startedAt = Date.now();
@@ -2258,7 +1846,7 @@ await this.env.DB.batch([
 
       await this.ctx.storage.put("numberSequence", sequence);
       await this.ctx.storage.put("room", room);
-
+      await this.broadcastRoomState();
       await this.callNextNumber();
       return;
     }
@@ -2270,56 +1858,42 @@ await this.env.DB.batch([
 
   async callNextNumber() {
     const room = await this.ctx.storage.get("room");
-    const sequence =
-      await this.ctx.storage.get("numberSequence") || [];
-
+    const sequence = (await this.ctx.storage.get("numberSequence")) || [];
     if (room.status !== "playing" || room.winner) return;
 
     if (!sequence.length) {
       room.status = "finished";
       room.finishedAt = Date.now();
       room.winnerRevealEndsAt = Date.now() + 10000;
-
-      const reservations =
-        await this.ctx.storage.get("reservations") || {};
-
-      // SAVE HISTORY FOR A ROUND WITHOUT A WINNER
+      const reservations = (await this.ctx.storage.get("reservations")) || {};
       await this.saveRoundHistory(room, reservations);
-
       await this.ctx.storage.put("room", room);
       await this.ctx.storage.setAlarm(room.winnerRevealEndsAt);
-
+      await this.broadcastRoomState();
       await this.announceNoWinner(reservations);
       return;
     }
 
     const next = sequence.shift();
-
     room.currentNumber = next;
     room.calledNumbers = [...room.calledNumbers, next];
 
     await this.ctx.storage.put("numberSequence", sequence);
     await this.ctx.storage.put("room", room);
+    await this.broadcastRoomState();
 
     if (sequence.length > 0) {
-      await this.ctx.storage.setAlarm(
-        Date.now() + CALL_INTERVAL_MS
-      );
+      await this.ctx.storage.setAlarm(Date.now() + CALL_INTERVAL_MS);
     } else {
       room.status = "finished";
       room.finishedAt = Date.now();
       room.winnerRevealEndsAt = Date.now() + 10000;
-
-      const reservations =
-        await this.ctx.storage.get("reservations") || {};
-
-      // SAVE HISTORY FOR A ROUND WITHOUT A WINNER
+      const reservations = (await this.ctx.storage.get("reservations")) || {};
       await this.saveRoundHistory(room, reservations);
-
       await this.ctx.storage.put("room", room);
       await this.ctx.storage.setAlarm(room.winnerRevealEndsAt);
-
+      await this.broadcastRoomState();
       await this.announceNoWinner(reservations);
     }
   }
-}
+    }
