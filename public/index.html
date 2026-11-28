@@ -1159,7 +1159,7 @@ async function refreshAppBalance() {
     if (!tg?.initData) return;
 
     try {
-        const response = await fetch("/api/auth/telegram", {
+        const response = await fetch(GAME_URL + "api/auth/telegram", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ initData: tg.initData })
@@ -1845,7 +1845,7 @@ async function authenticate() {
         return false;
     }
     try {
-        const response = await fetch("/api/auth/telegram", {
+        const response = await fetch(GAME_URL + "api/auth/telegram", {
             method: "POST",
             headers: { "Content-Type":"application/json" },
             body: JSON.stringify({ initData: tg.initData })
@@ -1868,7 +1868,7 @@ async function authenticate() {
 // ---------- ROOM ----------
 async function loadRoom() {
     try {
-        const response = await fetch("/api/room", { cache: "no-store" });
+        const response = await fetch(GAME_URL + "api/room", { cache: "no-store" });
         const data = await response.json();
         if (!response.ok || !data.success) throw new Error(data.error || "Could not load round.");
         roomData = data.room;
@@ -1919,7 +1919,7 @@ async function loadRoom() {
 async function loadPlayerGame() {
     if (!tg?.initData) return;
     try {
-        const response = await fetch("/api/game/state", {
+        const response = await fetch(GAME_URL + "api/game/state", {
             method: "POST",
             headers: { "Content-Type":"application/json" },
             body: JSON.stringify({ initData: tg.initData })
@@ -1945,7 +1945,7 @@ async function loadHistory() {
     }
     $("history-list").innerHTML = '<div class="empty-message">Loading your history...</div>';
     try {
-        const response = await fetch("/api/game/history", {
+        const response = await fetch(GAME_URL + "api/game/history", {
             method: "POST",
             headers: { "Content-Type":"application/json" },
             body: JSON.stringify({ initData: tg.initData })
@@ -2050,7 +2050,7 @@ async function reserveCards() {
     reserveButton.textContent = "Reserving...";
     const cards = [...selectedCards];
     try {
-        const response = await fetch("/api/room/reserve", {
+        const response = await fetch(GAME_URL + "api/room/reserve", {
             method: "POST",
             headers: { "Content-Type":"application/json" },
             body: JSON.stringify({ initData: tg.initData, cards })
@@ -2083,7 +2083,7 @@ async function claimBingo() {
     bingoButton.disabled = true;
     bingoButton.textContent = "Checking Bingo...";
     try {
-        const response = await fetch("/api/game/claim", {
+        const response = await fetch(GAME_URL + "api/game/claim", {
             method: "POST",
             headers: { "Content-Type":"application/json" },
             body: JSON.stringify({ initData: tg.initData })
@@ -2202,7 +2202,7 @@ async function bbRedeemPromo() {
     button.textContent = "Please wait...";
 
     try {
-        const response = await fetch("/api/promo/redeem", {
+        const response = await fetch(GAME_URL + "api/promo/redeem", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
