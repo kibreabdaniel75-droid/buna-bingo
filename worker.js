@@ -922,7 +922,68 @@ async function getRecentTransactions(env, user) {
 function json(data, status = 200) {
   return Response.json(data, { status });
 }
+async function getPendingWithdrawals(env) {
+  const result = await env.DB.prepare(`
+    SELECT
+      id,
+      telegram_id,
+      provider,
+      amount_cents,
+      account_name,
+      account_number,
+      payment_reference,
+      created_at
+    FROM wallet_transactions
+    WHERE type = 'withdrawal'
+      AND status = 'pending'
+    ORDER BY created_at ASC
+    LIMIT 100
+  `).all();
 
+  return json({
+    success: true,
+    withdrawals: (result.results || []).map(item => ({
+      id: item.id,
+      telegramId: item.telegram_id,
+      provider: item.provider,
+      amount: item.amount_cents / 100,
+      accountName: item.account_name,
+      accountNumber: item.account_number,
+      reference: item.payment_reference,
+      createdAt: item.created_at
+    }))
+  });
+}
+async function getPendingDeposits(env) {
+  const result = await env.DB.prepare(`
+    SELECT
+      id,
+      telegram_id,
+      provider,
+      amount_cents,
+      payment_reference,
+      provider_reference,
+      created_at
+    FROM wallet_transactions
+    WHERE type = 'deposit'
+      AND status = 'pending'
+    ORDER BY created_at ASC
+    LIMIT 100
+  `).all();
+
+  return json({
+    success: true,
+    deposits: (result.results || []).map(item => ({
+      id: item.id,
+      telegramId: item.telegram_id,
+      provider: item.provider,
+      amount: item.amount_cents / 100,
+      reference: item.payment_reference,
+      transactionId: item.provider_reference,
+      createdAt: item.created_at
+    }))
+  });
+}
 // CLOUDFLARE WORKER
 export default {
   async fetch(request, env) {
@@ -1164,70 +1225,6 @@ export default {
         }, 500);
       }
     }
-
-async function getPendingWithdrawals(env) {
-  const result = await env.DB.prepare(`
-    SELECT
-      id,
-      telegram_id,
-      provider,
-      amount_cents,
-      account_name,
-      account_number,
-      payment_reference,
-      created_at
-    FROM wallet_transactions
-    WHERE type = 'withdrawal'
-      AND status = 'pending'
-    ORDER BY created_at ASC
-    LIMIT 100
-  `).all();
-
-  return json({
-    success: true,
-    withdrawals: (result.results || []).map(item => ({
-      id: item.id,
-      telegramId: item.telegram_id,
-      provider: item.provider,
-      amount: item.amount_cents / 100,
-      accountName: item.account_name,
-      accountNumber: item.account_number,
-      reference: item.payment_reference,
-      createdAt: item.created_at
-    }))
-  });
-}
-async function getPendingDeposits(env) {
-  const result = await env.DB.prepare(`
-    SELECT
-      id,
-      telegram_id,
-      provider,
-      amount_cents,
-      payment_reference,
-      provider_reference,
-      created_at
-    FROM wallet_transactions
-    WHERE type = 'deposit'
-      AND status = 'pending'
-    ORDER BY created_at ASC
-    LIMIT 100
-  `).all();
-
-  return json({
-    success: true,
-    deposits: (result.results || []).map(item => ({
-      id: item.id,
-      telegramId: item.telegram_id,
-      provider: item.provider,
-      amount: item.amount_cents / 100,
-      reference: item.payment_reference,
-      transactionId: item.provider_reference,
-      createdAt: item.created_at
-    }))
-  });
-}
-    
 // PLAYER: GET RECENT WALLET TRANSACTIONS
 if (
   url.pathname === "/api/wallet/transactions" &&
@@ -1245,7 +1242,6 @@ if (
     }
 
     return await getRecentTransactions(env, user);
-
   } catch (error) {
     console.error("RECENT TRANSACTIONS ERROR:", error);
 
