@@ -747,7 +747,7 @@ async function reviewWithdrawal(env, adminId, body) {
         AND type = 'withdrawal'
         AND status = 'pending'
     `).bind(
-      "ADMIN-" + String(adminId),
+"ADMIN-" + String(adminId) + "-" + requestId,
       now,
       requestId
     ).run();
