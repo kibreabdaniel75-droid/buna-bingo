@@ -820,7 +820,7 @@ new MutationObserver(records => {
 }).observe(document.body, { childList:true, subtree:true });
 
 const $ = id => document.getElementById(id);
-const API_BASE = window.location.origin || "https://buna-bingo-backend.kibreabdaniel75.workers.dev";
+const API_BASE = "https://buna-bingo-backend.kibreabdaniel75.workers.dev";
 const playerName = $("player-name");
 const mainBalance = $("main-balance");
 const bonusBalance = $("bonus-balance");
