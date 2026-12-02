@@ -820,7 +820,7 @@ new MutationObserver(records => {
 }).observe(document.body, { childList:true, subtree:true });
 
 const $ = id => document.getElementById(id);
-const API_BASE = "https://buna-bingo-backend.kibreabdaniel75.workers.dev";
+const API_BASE = window.location.origin || "https://buna-bingo-backend.kibreabdaniel75.workers.dev";
 const playerName = $("player-name");
 const mainBalance = $("main-balance");
 const bonusBalance = $("bonus-balance");
@@ -845,6 +845,9 @@ let refreshTimer = null;
 let countdownTimer = null;
 let socket = null;
 let wsConnected = false;
+let wsReconnectDelay = 3000;
+let wsReconnectTimer = null;
+let wsConnecting = false;
 let historyData = [];
 let activeTab = "bingo";
 let dismissedWinnerRound = null;
@@ -1183,57 +1186,33 @@ async function loadAdminWithdrawals() {
         console.error("ADMIN WITHDRAWALS:", error);
     }
 }
-    
+
 async function reviewAdminWithdrawal(id, action) {
     const message = action === "approve"
         ? "Have you already sent the money to the player?"
         : "Are you sure you want to reject this request?";
-
     if (!confirm(message)) return;
 
     try {
         const response = await fetch(`${API_BASE}/api/wallet/withdrawal/review`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                initData: tg.initData,
-                requestId: id,
-                action
-            })
+            body: JSON.stringify({ initData: tg.initData, requestId: id, action })
         });
-
-        const text = await response.text();
-        let data;
-
-        try {
-            data = JSON.parse(text);
-        } catch {
-            console.error("INVALID SERVER JSON:", text);
-            showToast(`Server returned invalid JSON (HTTP ${response.status}).`);
-            return;
-        }
+        const data = await response.json();
 
         if (!response.ok || !data.success) {
-            console.error("WITHDRAWAL REVIEW ERROR:", data);
-            showToast(data.error || `Request failed (HTTP ${response.status}).`);
+            showToast(data.error || "Request failed.");
             return;
         }
 
-        showToast(data.message || "Withdrawal reviewed successfully.", "success");
-
-        try {
-            await loadAdminWithdrawals();
-            await loadTransactions();
-        } catch (refreshError) {
-            console.error("REFRESH ERROR:", refreshError);
-        }
-
-    } catch (error) {
-        console.error("WITHDRAWAL FETCH ERROR:", error);
-        showToast("Network error. Check the connection.");
+        showToast(data.message, "success");
+        await loadAdminWithdrawals();
+        await loadTransactions();
+    } catch {
+        showToast("Could not review withdrawal.");
     }
 }
-
 
 async function loadAdminDeposits() {
     if (!tg?.initData) return;
@@ -1540,22 +1519,32 @@ function applyRoomSnapshot(room, rawReserved) {
 }
 
 function connectWebSocket() {
+    if (wsConnecting || (socket && socket.readyState === WebSocket.OPEN)) return;
+    wsConnecting = true;
+
     try {
         const wsUrl = API_BASE.replace(/^http/, "ws") + "/api/room/ws";
         socket = new WebSocket(wsUrl);
 
         socket.addEventListener("open", () => {
+            wsConnecting = false;
             wsConnected = true;
+            wsReconnectDelay = 3000;
+            if (wsReconnectTimer) {
+                clearTimeout(wsReconnectTimer);
+                wsReconnectTimer = null;
+            }
         });
 
-        socket.addEventListener("message", async event => {
+        socket.addEventListener("message", event => {
             try {
                 const msg = JSON.parse(event.data);
                 if (msg.type === "room_update" && msg.room) {
+                    // Room details and called numbers arrive through WebSocket.
+                    // Do not make another API request for every live update.
                     applyRoomSnapshot(msg.room, msg.reservedCards);
-                    await loadPlayerGame();
                     if (msg.room.status === "finished") {
-                        await refreshAppBalance();
+                        refreshAppBalance();
                     }
                 }
             } catch (err) {
@@ -1563,17 +1552,29 @@ function connectWebSocket() {
             }
         });
 
-        socket.addEventListener("close", () => {
-            wsConnected = false;
-            setTimeout(connectWebSocket, 3000);
-        });
-
+        socket.addEventListener("close", scheduleWebSocketReconnect);
         socket.addEventListener("error", () => {
             wsConnected = false;
+            try { socket.close(); } catch {}
         });
     } catch {
+        wsConnecting = false;
         wsConnected = false;
+        scheduleWebSocketReconnect();
     }
+}
+
+function scheduleWebSocketReconnect() {
+    wsConnecting = false;
+    wsConnected = false;
+    if (wsReconnectTimer) return;
+
+    const delay = wsReconnectDelay;
+    wsReconnectTimer = setTimeout(() => {
+        wsReconnectTimer = null;
+        connectWebSocket();
+    }, delay);
+    wsReconnectDelay = Math.min(wsReconnectDelay * 2, 30000);
 }
 
 async function authenticate() {
@@ -1851,12 +1852,13 @@ async function startApp() {
     if (!ok) return;
     await refreshGame();
     connectWebSocket();
+    // WebSocket is the primary live-update channel. Poll only as a fallback,
+    // and less frequently, if the socket is unavailable.
     refreshTimer = setInterval(() => {
-        if (!busy && !wsConnected) {
+        if (!busy && !wsConnected && navigator.onLine) {
             refreshGame();
-            refreshAppBalance();
         }
-    }, 2000);
+    }, 10000);
 }
 
 startApp();
