@@ -1589,6 +1589,10 @@ async function authenticate() {
         return false;
     }
     tg.ready();
+    console.log("Telegram WebApp:", tg);
+console.log("InitData:", tg.initData);
+console.log("Platform:", tg.platform);
+console.log("Launch URL:", window.location.href);
     tg.expand();
     if (!tg.initData) {
         playerName.textContent = "Open in Telegram";
