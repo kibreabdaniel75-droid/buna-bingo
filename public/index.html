@@ -1595,10 +1595,12 @@ console.log("Platform:", tg.platform);
 console.log("Launch URL:", window.location.href);
     tg.expand();
     if (!tg.initData) {
-        playerName.textContent = "Open in Telegram";
-        showToast("Open the game using the Telegram bot.");
-        return false;
-    }
+    playerName.textContent = "InitData EMPTY | Platform: " + tg.platform;
+    showToast("Telegram launch data is missing.");
+    return false;
+}
+
+playerName.textContent = "InitData received: " + tg.initData.length;
 
     try {
         const response = await fetch(`${API_BASE}/api/auth/telegram`, {
