@@ -1596,14 +1596,7 @@ console.log("Launch URL:", window.location.href);
     tg.expand();
     if (!tg.initData) {
     playerName.style.whiteSpace = "pre-wrap";
-playerName.textContent =
-    "VERSION: " + tg.version +
-    "\nPLATFORM: " + (tg.platform || "EMPTY") +
-    "\nINIT DATA LENGTH: " + (tg.initData || "").length;
-    showToast("Telegram launch data is missing.");
-    return false;
-}
-
+playerName.textContent = window.location.href;
 playerName.textContent = "InitData received: " + tg.initData.length;
 
     try {
