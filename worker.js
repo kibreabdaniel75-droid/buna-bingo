@@ -523,8 +523,8 @@ async function verifyTelegram(initData, botToken) {
   }
 
   const secretKey = await hmac(
-  encoder.encode(botToken),
-  "WebAppData"
+  encoder.encode("WebAppData"),
+  botToken
 );
 
   const calculatedHash = [...await hmac(
