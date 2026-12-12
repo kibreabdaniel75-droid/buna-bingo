@@ -1577,27 +1577,34 @@ function scheduleWebSocketReconnect() {
     wsReconnectDelay = Math.min(wsReconnectDelay * 2, 30000);
 }
 
+
 async function authenticate() {
     for (let i = 0; i < 20; i++) {
         if (window.Telegram?.WebApp) break;
         await new Promise(r => setTimeout(r, 250));
     }
+
     tg = window.Telegram?.WebApp || null;
+
     if (!tg) {
         playerName.textContent = "SDK not loaded";
-        showToast("Open the game inside Telegram.");
         return false;
     }
+
     tg.ready();
-    console.log("Telegram WebApp:", tg);
-console.log("InitData:", tg.initData);
-console.log("Platform:", tg.platform);
-console.log("Launch URL:", window.location.href);
     tg.expand();
-    if (!tg.initData) {
+
     playerName.style.whiteSpace = "pre-wrap";
-playerName.textContent = window.location.href;
-playerName.textContent = "InitData received: " + tg.initData.length;
+
+    if (!tg.initData) {
+        playerName.textContent =
+            "URL:\n" + window.location.href +
+            "\n\nPLATFORM: " + (tg.platform || "EMPTY") +
+            "\nVERSION: " + (tg.version || "EMPTY") +
+            "\nINIT DATA: EMPTY";
+
+        return false;
+    }
 
     try {
         const response = await fetch(`${API_BASE}/api/auth/telegram`, {
@@ -1605,14 +1612,18 @@ playerName.textContent = "InitData received: " + tg.initData.length;
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ initData: tg.initData })
         });
+
         const data = await response.json();
+
         if (!response.ok || !data.success || !data.player) {
             throw new Error(data.error || "Telegram login failed.");
         }
+
         player = data.player;
         playerName.textContent = getPlayerFullName();
         updateBalances(player);
         updateProfile();
+
         return true;
     } catch (error) {
         playerName.textContent = "Login failed";
